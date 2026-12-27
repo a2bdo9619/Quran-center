@@ -1,5 +1,5 @@
 // Keeps an offline copy of the app's own files. The students' data is in localStorage, which this file cannot reach.
-const VERSION = "24-3829df10";
+const VERSION = "25-55e79263";
 const PREFIX = "quran-center-";
 const CACHE = PREFIX + VERSION;
 const FILES = ["index.html", "manifest.webmanifest", "icon-180.png", "icon-192.png", "icon-512.png", "icon-maskable-512.png"];
