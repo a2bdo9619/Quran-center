@@ -1,8 +1,8 @@
 // Keeps an offline copy of the app's own files. The students' data is in localStorage, which this file cannot reach.
-const VERSION = "34-595069ca";
+const VERSION = "35-c2a1fd98";
 const PREFIX = "quran-center-";
 const CACHE = PREFIX + VERSION;
-const FILES = ["index.html", "manifest.webmanifest", "icon-180.png", "icon-192.png", "icon-512.png", "icon-maskable-512.png"];
+const FILES = ["index.html", "manifest.webmanifest", "icon-180-v35.png", "icon-192-v35.png", "icon-512-v35.png", "icon-maskable-512-v35.png"];
 
 self.addEventListener("install", event => event.waitUntil((async () => {
   const got = await Promise.all(FILES.map(f => fetch(f, { cache: "reload" })));
