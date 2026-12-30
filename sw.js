@@ -1,5 +1,5 @@
 // Keeps an offline copy of the app's own files. The students' data is in IndexedDB and localStorage; this file touches neither.
-const VERSION = "75-e8d1c2a3";
+const VERSION = "76-46eb2990";
 const PREFIX = "quran-center-";
 const CACHE = PREFIX + VERSION;
 const FILES = ["index.html", "manifest.webmanifest", "icon-180-v35.png", "icon-192-v35.png", "icon-512-v35.png", "icon-maskable-512-v35.png"];
