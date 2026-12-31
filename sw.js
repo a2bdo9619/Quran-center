@@ -1,10 +1,12 @@
 // Keeps an offline copy of the app's own files. The students' data is in IndexedDB and localStorage; this file touches neither.
-const VERSION = "88-163f10ba";
+const VERSION = "89-4be7c9af";
 const PREFIX = "quran-center-";
 const CACHE = PREFIX + VERSION;
 const FILES = ["index.html", "manifest.webmanifest", "icon-180-v35.png", "icon-192-v35.png", "icon-512-v35.png", "icon-maskable-512-v35.png"];
 // These keep their content for ever under their name
 const FIXED = ["quran-qaloun-v21.json", "quran-qaloun-v21.ttf"];
+// So do these, but only a phone with a student of that mushaf asks for them; then they are kept too, and pass on to the next version
+const LATER = ["quran-hafs-v18.json", "quran-hafs-v18.ttf"];
 
 self.addEventListener("install", event => event.waitUntil((async () => {
   const got = await Promise.all(FILES.map(f => fetch(f, { cache: "reload" })));
@@ -15,6 +17,7 @@ self.addEventListener("install", event => event.waitUntil((async () => {
   if (fixed.some(r => !r.ok)) throw new Error("incomplete download");
   const cache = await caches.open(CACHE);
   await Promise.all([...FILES.map((f, i) => cache.put(f, got[i])), ...FIXED.map((f, i) => cache.put(f, fixed[i]))]);
+  await Promise.all(LATER.map(async f => { const kept = await caches.match(f); if (kept) await cache.put(f, kept); }));
 })()));
 
 // A new version waits until the person presses the update button, or the app is closed
@@ -32,6 +35,9 @@ self.addEventListener("fetch", event => {
   event.respondWith((async () => {
     const cache = await caches.open(CACHE);
     const hit = await cache.match(request.mode === "navigate" ? "index.html" : request, { ignoreSearch: true });
-    return hit || fetch(request);
+    if (hit) return hit;
+    const got = await fetch(request);
+    if (got.ok && LATER.some(f => new URL(request.url).pathname.endsWith("/" + f))) await cache.put(request, got.clone()).catch(() => {});
+    return got;
   })());
 });
