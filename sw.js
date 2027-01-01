@@ -1,5 +1,5 @@
 // Keeps an offline copy of the app's own files. The students' data is in IndexedDB and localStorage; this file touches neither.
-const VERSION = "95-da903e70";
+const VERSION = "96-392738e2";
 const PREFIX = "quran-center-";
 const CACHE = PREFIX + VERSION;
 const FILES = ["index.html", "manifest.webmanifest", "icon-180-v35.png", "icon-192-v35.png", "icon-512-v35.png", "icon-maskable-512-v35.png"];
@@ -32,6 +32,8 @@ self.addEventListener("activate", event => event.waitUntil((async () => {
 self.addEventListener("fetch", event => {
   const { request } = event;
   if (request.method !== "GET" || !request.url.startsWith(self.registration.scope)) return;
+  // Another page beside the app, like the review of «التنزيل», is not the app: it comes from the internet as it is
+  if (request.mode === "navigate" && !/\/(index\.html)?$/.test(new URL(request.url).pathname)) return;
   event.respondWith((async () => {
     const cache = await caches.open(CACHE);
     const hit = await cache.match(request.mode === "navigate" ? "index.html" : request, { ignoreSearch: true });
