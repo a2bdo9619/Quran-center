@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-t3zw9Sw+9F9hwmaFY6TIojSDjuzkOhiomOelZN+oIrY='; style-src 'unsafe-inline'; img-src data:; font-src 'self' data:; connect-src https://script.google.com https://script.googleusercontent.com; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-I2konO5GT80w196Ub9yKUOC0tnOKAc/S3FxLvPwj2g8='; style-src 'unsafe-inline'; img-src data:; font-src 'self' data:; connect-src https://script.google.com https://script.googleusercontent.com; base-uri 'none'; form-action 'none'">
   <meta name="referrer" content="no-referrer">
   <meta name="robots" content="noindex">
   <meta name="color-scheme" content="light">
@@ -130,7 +130,7 @@ async function send() {
 }
 addEventListener("online", () => { sendWait = 0; send(); }); addEventListener("offline", sayNet);
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") send(); });
-// What the one in charge knows to be right is not asked of the others
+// What the one in charge knows to be right is asked of the others last
 let told = "";
 async function tellSettled() {
   const ids = Object.keys(done).filter(id => done[id][0] === "صحيحة" || id[0] === "q" && done[id][0] !== "غير متأكد").sort().join(" ");
@@ -152,13 +152,14 @@ function part(i) {
 }
 const cardAt = async i => (await part(Math.floor(i / index.size)))[i % index.size];
 
-// From where they chose, round to where it began; the cards not added yet are mixed in
+// From where they chose, round to where it began; the cards not added yet are mixed in.
+// What the one in charge has settled comes at the very end: they may be wrong too
 function line() {
-  const n = index.ids.length, q = index.q, left = i => !done[index.ids[i]] && !settled.has(index.ids[i]), turn = (a, b, s) => { const all = []; for (let i = a; i < b; i++) all.push(i); return all.slice(s - a).concat(all.slice(0, s - a)); };
+  const n = index.ids.length, q = index.q, left = late => i => !done[index.ids[i]] && settled.has(index.ids[i]) === late, turn = (a, b, s) => { const all = []; for (let i = a; i < b; i++) all.push(i); return all.slice(s - a).concat(all.slice(0, s - a)); };
   const start = (a, b) => { if (me.from) { const i = index.s.findIndex((s, i) => i >= a && i < b && s >= me.from); return i < 0 ? a : i; } return admin ? a : a + Math.floor((parseInt(me.dev.slice(0, 6), 36) / 36 ** 6) * (b - a)); };
-  const one = turn(0, q, start(0, q)).filter(left), two = q < n ? turn(q, n, start(q, n)).filter(left) : [];
+  const shown = turn(0, q, start(0, q)), asked = q < n ? turn(q, n, start(q, n)) : [];
   order = []; at = 0; back = [];
-  while (one.length || two.length) order.push(...one.splice(0, MIX), ...two.splice(0, 1));
+  for (const late of [false, true]) { const one = shown.filter(left(late)), two = asked.filter(left(late)); while (one.length || two.length) order.push(...one.splice(0, MIX), ...two.splice(0, 1)); }
 }
 
 // ----- Screens -----
