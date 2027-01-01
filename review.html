@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-I2konO5GT80w196Ub9yKUOC0tnOKAc/S3FxLvPwj2g8='; style-src 'unsafe-inline'; img-src data:; font-src 'self' data:; connect-src https://script.google.com https://script.googleusercontent.com; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-xGYjsBFLVSXTkx94T0VJNMPeuEzHpCiIdusZ96ZUQqU='; style-src 'unsafe-inline'; img-src data:; font-src 'self' data:; connect-src https://script.google.com https://script.googleusercontent.com; base-uri 'none'; form-action 'none'">
   <meta name="referrer" content="no-referrer">
   <meta name="robots" content="noindex">
   <meta name="color-scheme" content="light">
@@ -64,6 +64,7 @@
     label { display: block; margin: 16px 0 4px; font-weight: 600; }
     .foot label { margin-top: 4px; }
     .num { max-width: 128px; }
+    .trust { flex: none; width: auto; }
     table { width: 100%; border-collapse: collapse; }
     th, td { padding: 8px 4px; border-bottom: 1px solid var(--line); text-align: start; }
     h2 { margin: 24px 0 8px; font-size: 1.125rem; }
@@ -83,15 +84,16 @@ const $ = id => document.getElementById(id), esc = v => String(v ?? "").replace(
 const SURAHS = "الفاتحة البقرة آل_عمران النساء المائدة الأنعام الأعراف الأنفال التوبة يونس هود يوسف الرعد إبراهيم الحجر النحل الإسراء الكهف مريم طه الأنبياء الحج المؤمنون النور الفرقان الشعراء النمل القصص العنكبوت الروم لقمان السجدة الأحزاب سبأ فاطر يس الصافات ص الزمر غافر فصلت الشورى الزخرف الدخان الجاثية الأحقاف محمد الفتح الحجرات ق الذاريات الطور النجم القمر الرحمن الواقعة الحديد المجادلة الحشر الممتحنة الصف الجمعة المنافقون التغابن الطلاق التحريم الملك القلم الحاقة المعارج نوح الجن المزمل المدثر القيامة الإنسان المرسلات النبأ النازعات عبس التكوير الانفطار المطففين الانشقاق البروج الطارق الأعلى الغاشية الفجر البلد الشمس الليل الضحى الشرح التين العلق القدر البينة الزلزلة العاديات القارعة التكاثر العصر الهمزة الفيل قريش الماعون الكوثر الكافرون النصر المسد الإخلاص الفلق الناس".split(" ").map(x => x.replace("_", " "));
 const counted = (n, [one, two, few, many, hundred]) => n === 1 ? one : n === 2 ? two : n % 100 >= 3 && n % 100 <= 10 ? `${n} ${few}` : n % 100 >= 11 ? `${n} ${many}` : `${n} ${hundred}`;
 const PLACES = ["موضع واحد", "موضعان", "مواضع", "موضعاً", "موضع"], WORDS = ["كلمة واحدة", "كلمتان", "كلمات", "كلمة", "كلمة"], MANY = 10;
+const LEVELS = ["مجاز", "حافظ", "طالب", "غير ذلك"], ENOUGH = 5, TRUSTED = 2; // the same number from five, or from two who are trusted, and nobody against it
 const CELL = 44000, MIX = 10; // one card of those not added yet after every ten
 
 const keep = { get(k, d) { try { return JSON.parse(localStorage.getItem("tzr." + k)) ?? d; } catch (e) { return d; } }, set(k, v) { try { localStorage.setItem("tzr." + k, JSON.stringify(v)); return true; } catch (e) { return false; } } };
 const inLink = location.hash.slice(1).match(/^([\w-]{20,})\.([\w-]{10,})$/), link = inLink ? [inLink[1], inLink[2]] : keep.get("link", null);
 if (inLink) keep.set("link", link);
 const mine = link ? `${link[0].slice(-12)}.${link[1].slice(0, 4)}.` : ""; // the one who opens both links keeps two records
-const me = keep.get(mine + "me", null) || { name: "", from: 0, dev: [...crypto.getRandomValues(new Uint8Array(18))].map(b => "abcdefghijklmnopqrstuvwxyz0123456789"[b % 36]).join("") };
+const me = keep.get(mine + "me", null) || { name: "", level: "", from: 0, dev: [...crypto.getRandomValues(new Uint8Array(18))].map(b => "abcdefghijklmnopqrstuvwxyz0123456789"[b % 36]).join("") };
 const done = keep.get(mine + "done", {}), queue = keep.get(mine + "queue", []); // card -> [verdict, number, note]; rows still to be sent
-let admin = keep.get(mine + "admin", false), index = null, settled = new Set(), order = [], at = 0, back = [], tab = "sort";
+let admin = keep.get(mine + "admin", false), index = null, settled = new Set(), full = new Set(), order = [], at = 0, back = [], tab = "sort";
 
 // ----- The sheet -----
 async function ask(q, wait = 45000) {
@@ -126,16 +128,17 @@ async function send() {
     }
   } catch (e) { sendWhy = e.said || "net"; sendWait = Math.min(120000, (sendWait || 4000) * 2); sendTimer = setTimeout(send, sendWait); }
   sending = false; sayNet();
-  if (admin && !queue.length) tellSettled();
+  if (admin && !queue.length) tellState();
 }
 addEventListener("online", () => { sendWait = 0; send(); }); addEventListener("offline", sayNet);
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") send(); });
-// What the one in charge knows to be right is asked of the others last
+// The reviewers' phones are told what the one in charge has settled, and what has had enough opinions: both are asked of them later
 let told = "";
-async function tellSettled() {
-  const ids = Object.keys(done).filter(id => done[id][0] === "صحيحة" || id[0] === "q" && done[id][0] !== "غير متأكد").sort().join(" ");
-  if (!ids && !told || ids === told) return;
-  try { await setText("pub.state", JSON.stringify({ done: ids })); told = ids; } catch (e) {}
+const words = t => new Set(String(t || "").split(" ").filter(Boolean));
+async function tellState() {
+  const text = JSON.stringify({ done: Object.keys(done).filter(id => done[id][0] === "صحيحة" || id[0] === "q" && done[id][0] !== "غير متأكد").sort().join(" "), full: [...full].sort().join(" ") });
+  if (text === told) return;
+  try { await setText("pub.state", text); told = text; } catch (e) {}
 }
 
 // ----- The cards: in parts, kept on the phone once they come -----
@@ -152,14 +155,16 @@ function part(i) {
 }
 const cardAt = async i => (await part(Math.floor(i / index.size)))[i % index.size];
 
-// From where they chose, round to where it began; the cards not added yet are mixed in.
-// What the one in charge has settled comes at the very end: they may be wrong too
+// What needs a number first, unless they chose where to begin. Each phone begins at a place of its own, so that the opinions do not heap up on the first cards.
+// What the one in charge has settled comes after the rest, as they may be wrong too; what has had enough opinions comes last
 function line() {
-  const n = index.ids.length, q = index.q, left = late => i => !done[index.ids[i]] && settled.has(index.ids[i]) === late, turn = (a, b, s) => { const all = []; for (let i = a; i < b; i++) all.push(i); return all.slice(s - a).concat(all.slice(0, s - a)); };
-  const start = (a, b) => { if (me.from) { const i = index.s.findIndex((s, i) => i >= a && i < b && s >= me.from); return i < 0 ? a : i; } return admin ? a : a + Math.floor((parseInt(me.dev.slice(0, 6), 36) / 36 ** 6) * (b - a)); };
-  const shown = turn(0, q, start(0, q)), asked = q < n ? turn(q, n, start(q, n)) : [];
+  const n = index.ids.length, q = index.q, turn = (a, b) => { const s = start(a, b), all = []; for (let i = a; i < b; i++) all.push(i); return all.slice(s - a).concat(all.slice(0, s - a)); };
+  const start = (a, b) => { if (me.from > 0) { const i = index.s.findIndex((s, i) => i >= a && i < b && s >= me.from); return i < 0 ? a : i; } return admin ? a : a + Math.floor((parseInt(me.dev.slice(0, 6), 36) / 36 ** 6) * (b - a)); };
+  const rank = i => full.has(index.ids[i]) ? 2 : settled.has(index.ids[i]) ? 1 : 0, pick = (all, k) => all.filter(i => !done[index.ids[i]] && rank(i) === k), shown = turn(0, q), asked = q < n ? turn(q, n) : [];
   order = []; at = 0; back = [];
-  for (const late of [false, true]) { const one = shown.filter(left(late)), two = asked.filter(left(late)); while (one.length || two.length) order.push(...one.splice(0, MIX), ...two.splice(0, 1)); }
+  const mix = k => { const one = pick(shown, k), two = pick(asked, k); while (one.length || two.length) order.push(...one.splice(0, MIX), ...two.splice(0, 1)); };
+  if (me.from) { mix(0); mix(1); } else order.push(...pick(asked, 0), ...pick(asked, 1), ...pick(shown, 0), ...pick(shown, 1));
+  mix(2);
 }
 
 // ----- Screens -----
@@ -174,9 +179,10 @@ function bar() {
 }
 function hello() {
   const has = index ? [...new Set(index.s)].sort((a, b) => a - b) : [];
-  show(`<div class="card"><h1 style="font-size:1.375rem">مراجعة التنزيل</h1><p style="margin-top:8px">تظهر لك كل تنزيلة بعددها ومواضعها. احكم بعلمك: صحيحة أم خطأ. ويمر بك أحياناً ما لم يُضف بعد، فاكتب عدده إن كنت تعرفه.</p><p class="hint" style="margin-top:8px">راجع ما تستطيع وتوقف متى شئت. رأيك يصل وحده، ويُحفظ مكانك.</p>
+  show(`<div class="card"><h1 style="font-size:1.375rem">مراجعة التنزيل</h1><p style="margin-top:8px">نبدأ بما لم نتأكد من عدده، فاكتب عدده إن كنت تعرفه. ثم تظهر لك كل تنزيلة بعددها ومواضعها، فاحكم بعلمك: صحيحة أم خطأ.</p><p class="hint" style="margin-top:8px">راجع ما تستطيع وتوقف متى شئت. رأيك يصل وحده، ويُحفظ مكانك.</p>
     <label for="who">اسمك</label><input id="who" maxlength="60" autocomplete="name" value="${esc(me.name)}"><p id="who-err" class="err" role="alert"></p>
-    <label for="from">من أين تبدأ؟</label><select id="from"><option value="0">${admin ? "من أول المصحف" : "يختار لي التطبيق"}</option>${has.map(s => `<option value="${s}"${s === me.from ? " selected" : ""}>سورة ${SURAHS[s - 1]}</option>`).join("")}</select></div>`, `<button class="btn" data-act="begin">ابدأ</button>`);
+    ${admin ? "" : `<label for="level">مستواك</label><select id="level"><option value="">اختر</option>${LEVELS.map(x => `<option${x === me.level ? " selected" : ""}>${x}</option>`).join("")}</select><p id="level-err" class="err" role="alert"></p>`}
+    <label for="from">من أين تبدأ؟</label><select id="from"><option value="0">بما يحتاج تأكيداً</option><option value="-1"${me.from === -1 ? " selected" : ""}>${admin ? "من أول المصحف" : "بالتنزيلات الظاهرة"}</option>${has.map(s => `<option value="${s}"${s === me.from ? " selected" : ""}>سورة ${SURAHS[s - 1]}</option>`).join("")}</select></div>`, `<button class="btn" data-act="begin">ابدأ</button>`);
 }
 const pic = (c, k, big) => c.pic[k] ? `<span class="pic${big ? " big" : ""}">${c.pic[k].map(x => `<img alt="" src="data:image/webp;base64,${esc(x)}">`).join("")}</span>` : "";
 const quran = t => esc(t).replace("{", "<u>").replace("}", "</u>").replace("[", "<mark>").replace("]", "</mark>");
@@ -196,6 +202,7 @@ function buttons(c, wrong) {
   if (wrong) return `<label for="num">العدد الصحيح (اختياري)</label><input id="num" class="num" inputmode="numeric" maxlength="3" value="${esc(was[1])}">${note}<div class="two"><button class="btn no" data-act="save-wrong">احفظ الخطأ</button></div>${links}`;
   return `${note}<div class="two"><button class="btn ok" data-act="right">صحيحة</button><button class="btn no" data-act="wrong">خطأ</button></div>${links}`;
 }
+const CHARGE = "المشرف";
 let now = null, drawing = 0;
 async function draw() {
   const turn = ++drawing;
@@ -206,13 +213,13 @@ async function draw() {
   try { c = await cardAt(i); } catch (e) { clearTimeout(slow); if (turn === drawing) fail("تعذّر فتح البطاقات. تأكد من الاتصال بالإنترنت", "card"); return; }
   clearTimeout(slow);
   if (turn !== drawing || tab !== "sort") return;
-  now = c; $("foot").innerHTML = ""; show(face(c), buttons(c));
+  now = c; $("foot").innerHTML = ""; show(`${face(c)}<p class="center"><button class="link" data-act="where">غيّر من أين تبدأ</button></p>`, buttons(c));
   for (let j = at, seen = new Set(); j < order.length && seen.size < 3; j++) { const p = Math.floor(order[j] / index.size); if (!seen.has(p)) { seen.add(p); part(p).catch(() => {}); } }
 }
 function judge(verdict, num = "") {
   const c = now, note = $("note") ? $("note").value.replace(/\s+/g, " ").trim() : "";
   done[c.id] = [verdict, num, note];
-  queue.push([me.name, word(c), c.q ? "" : String(c.n), verdict, num, note, c.id, me.dev, String(index.ed), admin ? "المشرف" : ""]);
+  queue.push([me.name, word(c), c.q ? "" : String(c.n), verdict, num, note, c.id, me.dev, String(index.ed), admin ? CHARGE : me.level]);
   const kept = keep.set(mine + "done", done) && keep.set(mine + "queue", queue);
   if (!back.includes(at)) back.push(at);
   at++; draw(); $("main").focus({ preventScroll: true });
@@ -222,41 +229,69 @@ function judge(verdict, num = "") {
 const numberOf = () => { const t = $("num").value.trim().replace(/[٠-٩]/g, d => "٠١٢٣٤٥٦٧٨٩".indexOf(d)); return /^\d{1,3}$/.test(t) && Number(t) > 0 ? String(Number(t)) : ""; };
 
 // ----- For the one in charge: what the reviewers said -----
-let opinions = [];
+let opinions = [], trust = {}, approved = {}, loading = null; // trust: phone -> 1 trusted, -1 not counted; approved: card -> [what was approved, when]
+const loadOpinions = () => loading ||= (async () => {
+  const [a, b] = await Promise.all([getText("trust"), getText("approved")]);
+  trust = a ? JSON.parse(a) : {}; approved = b ? JSON.parse(b) : {};
+  for (let x; ;) { x = await ask({ op: "all", from: opinions.length }, 90000); opinions.push(...x.rows); if (!x.rows.length || opinions.length >= x.total) break; }
+  count();
+})().finally(() => { loading = null; });
+function count() { const x = gather(opinions); full = new Set([...x.ready, ...x.approved].map(c => c.card)); tellState(); return x; }
 async function results() {
   bar(); wait("تُقرأ الآراء…");
-  try { for (let x; ;) { x = await ask({ op: "all", from: opinions.length }, 90000); opinions.push(...x.rows); if (!x.rows.length || opinions.length >= x.total) break; } } catch (e) { if (tab === "results") fail("تعذّر فتح الآراء. تأكد من الاتصال بالإنترنت", "results"); return; }
+  try { await loadOpinions(); } catch (e) { if (tab === "results") fail("تعذّر فتح الآراء. تأكد من الاتصال بالإنترنت", "results"); return; }
   if (tab === "results") drawResults();
 }
-// The last word of each person on each card
+const saysOf = (card, o) => card[0] === "q" && o.verdict === "عدد" ? `عددها ${o.num}` : card[0] === "q" ? "ليس لها عدد" : o.verdict;
+// The last word of each person on each card. One against the rest stops a card, whatever their number
 function gather(rows) {
   const by = new Map(), people = new Map();
   rows.forEach(r => {
-    const [time, who, text, ours, verdict, num, note, card, dev, ed, role] = r.map(x => x.replace(/^'/, ""));
+    const [time, who, text, ours, verdict, num, note, card, dev, ed, role] = r.map(x => String(x).replace(/^'/, ""));
     if (!card || !dev) return;
     if (!by.has(card)) by.set(card, { card, text, ours, ed, all: new Map() });
-    by.get(card).all.set(dev, { who, verdict, num, note, time }); people.set(dev, { who, role, n: 0, ok: 0, no: 0 });
+    by.get(card).all.set(dev, { who, verdict, num, note, time, dev }); people.set(dev, { who, role, dev, n: 0, ok: 0, no: 0 });
   });
-  const out = { people: [...people.values()], wrong: [], split: [], unsure: [], right: [], asked: [] };
+  const out = { people: [...people.values()], ready: [], split: [], wrong: [], asked: [], unsure: [], right: [], approved: [] };
   by.forEach(x => {
     x.all.forEach((o, dev) => { const p = people.get(dev); p.n++; if (o.verdict === "صحيحة") p.ok++; if (o.verdict === "خطأ") p.no++; });
-    const say = [...x.all.values()].map(o => o.verdict), ok = say.includes("صحيحة"), no = say.includes("خطأ");
-    if (x.card[0] === "q") { if (say.some(v => v !== "غير متأكد")) out.asked.push(x); else out.unsure.push(x); } else (ok && no ? out.split : no ? out.wrong : ok ? out.right : out.unsure).push(x);
+    const say = [...x.all.values()].filter(o => trust[o.dev] !== -1 && o.verdict !== "غير متأكد"), kinds = [...new Set(say.map(o => saysOf(x.card, o)))], sure = say.filter(o => trust[o.dev] === 1).length, asked = x.card[0] === "q";
+    x.say = kinds[0] || ""; x.n = say.length; x.was = approved[x.card];
+    const enough = sure >= TRUSTED || asked && say.length >= ENOUGH;
+    (!kinds.length ? x.was ? out.approved : out.unsure : kinds.length > 1 || x.was && x.was[0] !== x.say ? out.split : x.was ? out.approved : x.say === "خطأ" ? out.wrong : enough ? out.ready : asked ? out.asked : out.right).push(x);
   });
-  [out.wrong, out.split, out.asked].forEach(l => l.sort((a, b) => b.all.size - a.all.size));
+  ["ready", "split", "wrong", "asked", "right"].forEach(k => out[k].sort((a, b) => b.n - a.n));
   return out;
 }
-const saidOf = o => `${o.who}: ${o.verdict}${o.num ? ` ${o.num}` : ""}${o.note ? `، ${o.note}` : ""}`;
-const KINDS = [["wrong", "قالوا إنها خطأ"], ["split", "اختلفوا فيها"], ["asked", "ما لم يُضف بعد، وأعدادهم"], ["unsure", "لم يتأكدوا منها"], ["right", "صحيحة عند الجميع"]];
-function drawResults() {
-  const x = gather(opinions);
+const saidOf = o => `${o.who}${trust[o.dev] === 1 ? " (موثوق)" : trust[o.dev] === -1 ? " (لا يُحسب)" : ""}: ${o.verdict}${o.num ? ` ${o.num}` : ""}${o.note ? `، ${o.note}` : ""}`;
+const KINDS = [["ready", "جاهزة للاعتماد"], ["split", "اختلفوا فيها"], ["wrong", "قالوا إنها خطأ"], ["asked", "لم تُضف بعد، وتنتظر آراء أكثر"], ["unsure", "لم يتأكدوا منها"], ["right", "قالوا إنها صحيحة"], ["approved", "اعتمدتها"]];
+const PEOPLE = ["شخص واحد", "شخصان", "أشخاص", "شخصاً", "شخص"];
+// How many of those we show were confirmed by one, by two, and so on: what the needed number is to be chosen from
+const spread = list => [1, 2, 3, 4, 5].map(n => [n, list.filter(c => n < 5 ? c.n === n : c.n >= 5).length]).filter(([, k]) => k).map(([n, k]) => `${n < 5 ? counted(n, PEOPLE) : "5 أشخاص أو أكثر"}: ${k}`);
+const MOST = 200;
+function drawResults(said = "") {
+  const x = count(), asked = index ? index.ids.length - index.q : 0, over = [...x.ready, ...x.approved].filter(c => c.card[0] === "q").length, open = new Set([...document.querySelectorAll("details[open]")].map(d => d.dataset.k)), top = $("main").scrollTop;
   if (!x.people.length) { show(`<p class="hint center" style="padding-top:25dvh">لم يصل رأي بعد.</p>`, `<button class="btn soft" data-act="results">حدّث</button>`); return; }
-  show(`<div class="card"><table><thead><tr><th>المراجع</th><th>راجع</th><th>صحيحة</th><th>خطأ</th></tr></thead><tbody>${x.people.sort((a, b) => b.n - a.n).map(p => `<tr><td>${esc(p.who)}${p.role ? " (أنت)" : ""}</td><td>${p.n}</td><td>${p.ok}</td><td>${p.no}</td></tr>`).join("")}</tbody></table>
-    ${KINDS.map(([k, name]) => `<h2>${name}: ${x[k].length}</h2>${x[k].length && k !== "right" ? `<details><summary>اعرضها</summary><ul class="places">${x[k].slice(0, 300).map(c => `<li><span class="said">${esc(c.text)}</span>${c.ours ? ` <b>(${esc(c.ours)})</b>` : ""}${[...c.all.values()].map(o => `<br><span class="hint">${esc(saidOf(o))}</span>`).join("")}</li>`).join("")}</ul></details>` : ""}`).join("")}</div>`,
+  const item = (c, k) => `<li><span class="said">${esc(c.text)}</span>${c.ours ? ` <b>(${esc(c.ours)})</b>` : ""}${k === "ready" || k === "asked" ? ` <b>${esc(c.say)}</b>` : ""}${c.was ? `<br><b>اعتمدتها: ${esc(c.was[0])}</b>` : ""}${[...c.all.values()].map(o => `<br><span class="hint">${esc(saidOf(o))}</span>`).join("")}${c.was ? `<br><button class="link" data-act="undo" data-card="${esc(c.card)}">ألغِ اعتمادها</button>` : ""}</li>`;
+  show(`<div class="card"><p role="status" id="said"><b>${esc(said)}</b></p><p>اكتمل مما لم يُضف ${over} من ${asked}.</p>
+    ${KINDS.map(([k, name]) => `<h2>${name}: ${x[k].length}</h2>${k === "ready" ? `<p class="hint">اتفق على عددها ${ENOUGH}، أو اثنان ممن تثق بهم، ولم يخالف أحد.</p>` : k === "right" && x[k].length ? `<p class="hint">أكدها ${spread(x[k]).join("، ")}.</p>` : ""}${x[k].length && k !== "right" ? `<details data-k="${k}"${open.has(k) ? " open" : ""}><summary>اعرضها</summary><ul class="places">${x[k].slice(0, MOST).map(c => item(c, k)).join("")}</ul>${x[k].length > MOST ? `<p class="hint">هذه أول ${MOST}، وبقيتها في «أرسل النتيجة».</p>` : ""}</details>` : ""}${k === "ready" && x[k].length ? `<p style="margin-top:12px"><button class="btn" data-act="approve">اعتمدها كلها (${x[k].length})</button></p>` : ""}`).join("")}
+    <h2>المراجعون: ${x.people.length}</h2><p class="hint">اختر «موثوق» لمن تعرف إتقانه، و«لا يُحسب» لمن يعبث.</p><ul class="places">${x.people.sort((a, b) => b.n - a.n).map(p => `<li class="row"><span><b>${esc(p.who)}</b>${p.role === CHARGE ? " (أنت)" : p.role ? `، ${esc(p.role)}` : ""}<br><span class="hint">راجع ${p.n}: صحيحة ${p.ok}، خطأ ${p.no}</span></span>${p.role === CHARGE ? "" : `<select class="trust" data-dev="${esc(p.dev)}" aria-label="حال ${esc(p.who)}">${[[0, "عادي"], [1, "موثوق"], [-1, "لا يُحسب"]].map(([v, t]) => `<option value="${v}"${(trust[p.dev] || 0) === v ? " selected" : ""}>${t}</option>`).join("")}</select>`}</li>`).join("")}</ul></div>`,
   `<div class="two"><button class="btn" data-act="share">أرسل النتيجة</button><button class="btn soft" data-act="results">حدّث</button></div><p id="shared" class="hint center" role="status"></p>`);
+  if (said !== "" || open.size) $("main").scrollTop = top;
+}
+// The newest copy is read before it is written, as the same link may be open on another phone
+let saving = Promise.resolve();
+const keepInSheet = (name, work, said) => saving = saving.then(async () => {
+  try { const t = await getText(name), x = t ? JSON.parse(t) : {}; work(x); await setText(name, JSON.stringify(x)); if (name === "trust") trust = x; else approved = x; } catch (e) { said = "لم يُحفظ. تأكد من الاتصال بالإنترنت ثم أعد المحاولة"; }
+  if (tab === "results") drawResults(said); else count();
+});
+function approve() {
+  const list = gather(opinions).ready, day = new Date().toISOString().slice(0, 10);
+  document.querySelector("[data-act=approve]").disabled = true;
+  return keepInSheet("approved", x => list.forEach(c => { x[c.card] = [c.say, day]; }), `اعتمدت ${list.length}`);
 }
 async function share() {
-  const x = gather(opinions), text = ["نتيجة مراجعة التنزيل", x.people.map(p => `${p.who}: راجع ${p.n}`).join("، "), ...KINDS.filter(([k]) => k !== "right").flatMap(([k, name]) => [`\n${name}: ${x[k].length}`, ...x[k].map(c => `- ${c.text}${c.ours ? ` (${c.ours})` : ""} [${c.card}] ${[...c.all.values()].map(saidOf).join(" | ")}`)]), `\nصحيحة عند الجميع: ${x.right.length}`].join("\n");
+  const x = gather(opinions), text = ["نتيجة مراجعة التنزيل", ...x.people.map(p => `${p.who}${p.role ? ` (${p.role})` : ""}${trust[p.dev] === 1 ? "، موثوق" : trust[p.dev] === -1 ? "، لا يُحسب" : ""}: راجع ${p.n}، صحيحة ${p.ok}، خطأ ${p.no}`), ...KINDS.filter(([k]) => k !== "right").flatMap(([k, name]) => [`\n${name}: ${x[k].length}`, ...x[k].map(c => `- ${c.text}${c.ours ? ` (${c.ours})` : ""} [${c.card}]${c.was ? ` اعتُمدت: ${c.was[0]}` : ""} ${[...c.all.values()].map(saidOf).join(" | ")}`)]), `\nقالوا إنها صحيحة: ${x.right.length}`, ...spread(x.right), ...x.right.map(c => `${c.card}=${c.n}${[...c.all.values()].filter(o => o.note).map(o => ` | ${saidOf(o)}`).join("")}`)].join("\n");
   const file = new File([text], "نتيجة مراجعة التنزيل.txt", { type: "text/plain" });
   try { if (navigator.canShare && navigator.canShare({ files: [file] })) await navigator.share({ files: [file] }); else { await navigator.clipboard.writeText(text); $("shared").textContent = "نُسخت النتيجة، فالصقها حيث تريد"; } } catch (e) { if (e.name !== "AbortError") $("shared").textContent = "تعذّر الإرسال"; }
 }
@@ -291,7 +326,7 @@ async function invite() {
 // ----- Start -----
 const isIndex = x => x && Number.isInteger(x.ed) && Number.isInteger(x.size) && Array.isArray(x.ids) && Array.isArray(x.s) && x.s.length === x.ids.length && x.q <= x.ids.length;
 function useIndex(x) { index = x; keep.set(mine + "index", x); }
-function go() { if (tab === "results") results(); else if (tab === "cards") cardsPage(); else if (!index) { if (admin) { tab = "cards"; cardsPage(); } else show(`<p class="hint center" style="padding-top:25dvh">لم تُجهَّز البطاقات بعد. عد إلى الرابط لاحقاً.</p>`); } else if (!me.name) hello(); else { line(); draw(); } }
+function go() { if (tab === "results") results(); else if (tab === "cards") cardsPage(); else if (!index) { if (admin) { tab = "cards"; cardsPage(); } else show(`<p class="hint center" style="padding-top:25dvh">لم تُجهَّز البطاقات بعد. عد إلى الرابط لاحقاً.</p>`); } else if (!me.name || !admin && !me.level) hello(); else { line(); draw(); } }
 async function start() {
   if (!link) { show(`<p class="hint center" style="padding-top:25dvh">افتح الصفحة من رابط المراجعة الذي وصلك.</p>`); return; }
   wait("تُفتح المراجعة…");
@@ -301,18 +336,20 @@ async function start() {
     const [a, b, c] = await Promise.all([getText("pub.index"), getText("pub.state"), Object.keys(done).length ? null : ask({ op: "mine", dev: me.dev })]);
     const x = a && JSON.parse(a);
     if (isIndex(x)) useIndex(x);
-    const st = b ? JSON.parse(b).done : ""; keep.set(mine + "settled", st); settled = new Set(st ? st.split(" ") : []); if (admin) told = st;
+    const st = b ? JSON.parse(b) : {}; keep.set(mine + "state", st); settled = words(st.done); full = words(st.full); if (admin) told = b || "";
   } catch (e) {
     if (e.said === "key") { fail("هذا الرابط غير صالح. اطلب رابطاً جديداً", "again"); return; }
     if (!isIndex(old)) { fail("تعذّر الاتصال. تأكد من الإنترنت"); return; }
-    index = old; settled = new Set(String(keep.get(mine + "settled", "")).split(" ")); // from what is kept on the phone
+    index = old; const st = keep.get(mine + "state", {}); settled = words(st.done); full = words(st.full); // from what is kept on the phone
   }
   if (admin) settled = new Set(); // theirs are in their own record
   go(); send();
+  if (admin) loadOpinions().catch(() => {});
 }
 const ACTS = {
-  again: start, card: draw, results, share, invite,
-  begin() { const name = $("who").value.replace(/\s+/g, " ").trim(); if (!name) { $("who-err").textContent = "اكتب اسمك أولاً"; $("who").focus(); return; } me.name = name; me.from = Number($("from").value); keep.set(mine + "me", me); go(); },
+  again: start, card: draw, results, share, invite, approve, where: () => { drawing++; now = null; hello(); },
+  undo(b) { b.disabled = true; keepInSheet("approved", x => { delete x[b.dataset.card]; }, "أُلغي الاعتماد"); },
+  begin() { const name = $("who").value.replace(/\s+/g, " ").trim(); if (!name) { $("who-err").textContent = "اكتب اسمك أولاً"; $("who").focus(); return; } if (!admin) { if (!$("level").value) { $("level-err").textContent = "اختر مستواك"; $("level").focus(); return; } me.level = $("level").value; } me.name = name; me.from = Number($("from").value); keep.set(mine + "me", me); go(); },
   right() { judge("صحيحة"); }, unsure() { judge("غير متأكد"); }, none() { judge("بلا عدد"); },
   wrong() { $("foot").innerHTML = buttons(now, true); $("num").focus(); }, "right-back"() { $("foot").innerHTML = buttons(now); },
   "save-wrong"() { judge("خطأ", numberOf()); },
@@ -322,9 +359,9 @@ const ACTS = {
 document.addEventListener("click", e => {
   const b = e.target.closest("button");
   if (!b) return;
-  if (b.dataset.tab) { tab = b.dataset.tab; drawing++; $("foot").innerHTML = ""; go(); } else if (ACTS[b.dataset.act] && (now || !["right", "unsure", "none", "wrong", "save-wrong", "number"].includes(b.dataset.act))) ACTS[b.dataset.act]();
+  if (b.dataset.tab) { tab = b.dataset.tab; drawing++; $("foot").innerHTML = ""; go(); } else if (ACTS[b.dataset.act] && (now || !["right", "unsure", "none", "wrong", "save-wrong", "number"].includes(b.dataset.act))) ACTS[b.dataset.act](b);
 });
-document.addEventListener("change", e => { if (e.target.id === "pack" && e.target.files[0]) upload(e.target.files[0]); });
+document.addEventListener("change", e => { if (e.target.id === "pack" && e.target.files[0]) upload(e.target.files[0]); else if (e.target.matches(".trust")) { const { dev } = e.target.dataset, v = Number(e.target.value); keepInSheet("trust", x => { if (v) x[dev] = v; else delete x[dev]; }, "حُفظ"); } });
 addEventListener("hashchange", () => location.reload());
 start();
 </script>
